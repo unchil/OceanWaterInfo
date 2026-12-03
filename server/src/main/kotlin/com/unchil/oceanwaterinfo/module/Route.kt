@@ -457,8 +457,25 @@ fun Route.RouteEarth(){
                 LOGGER.error("${ApplicationLogHeader.Respond_Error.name}: ${callUrl}[${ex.localizedMessage}]")
                 call.respond(HttpStatusCode.BadRequest)
             }
+        }
+        get("/topo"){
+            val name = call.parameters["name"]?.trim() ?: ""
+            val callUrl = "/earth/topo?name=${name}"
+            LOGGER.debug("${ApplicationLogHeader.Service_Call.name}: ${callUrl}")
 
-
+            try {
+                val result = Repository.getTopoJson(name)
+                if (result.isEmpty()) {
+                    LOGGER.debug("${ApplicationLogHeader.Respond_NotFound.name}: ${callUrl}")
+                    call.respond(HttpStatusCode.NotFound)
+                    return@get
+                }
+                LOGGER.debug("${ApplicationLogHeader.Respond_Data.name}: ${callUrl}")
+                call.respond(result)
+            } catch (ex: IllegalArgumentException) {
+                LOGGER.error("${ApplicationLogHeader.Respond_Error.name}: ${callUrl}[${ex.localizedMessage}]")
+                call.respond(HttpStatusCode.BadRequest)
+            }
 
         }
     }

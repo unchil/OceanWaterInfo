@@ -60,6 +60,8 @@ private val cacheStorage_CoastalFloodingGeoJsonObject = ConcurrentHashMap<String
 
 private val cacheStorage_Grib2Json = ConcurrentHashMap<String, Pair< String, Long> >()
 
+private val cacheStorage_TopoJson = ConcurrentHashMap<String, Pair< String, Long> >()
+
 const val KEYHEADER = "CACHE"
 
 object Repository{
@@ -78,6 +80,25 @@ object Repository{
     val cacheExpiryDay: Long
         get() = config.property("cache.expiryDay").getString().toLong()
 
+
+    suspend fun getTopoJson(name:String): String {
+        val funcName = ::getTopoJson.name
+        val key = "${KEYHEADER}_${funcName}_${name}"
+        val now = System.currentTimeMillis()
+
+        cacheStorage_TopoJson[key]?.let { cachedData ->
+            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryDay)) {
+                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+                return cachedData.first
+            }
+        }
+        LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
+        val resultFromDb = fetchTopoJsonFromDb(name)
+
+        cacheStorage_TopoJson[key] = Pair( resultFromDb ?: "" , now)
+
+        return resultFromDb ?: ""
+    }
 
     suspend fun getGrib2json(time:String, mode:String, type:String, surface:String, level:String ): String {
         val funcName = ::getGrib2json.name
@@ -501,6 +522,21 @@ object Repository{
 
     }
 
+    suspend fun fetchTopoJsonFromDb( name:String): String?
+            = suspendTransaction (Database.connect(dataSource)){
+
+        val result =
+            Earth_Topo
+                .select(Earth_Topo.topojson)
+                .where {
+                    Earth_Topo.name eq name
+                }
+                .limit(1)
+                .map{
+                    it[Earth_Topo.topojson]
+                }.singleOrNull()
+        return@suspendTransaction result
+    }
 
     suspend fun fetchGrib2JsonFromDb( time:String, mode:String, type:String, surface:String, level:String): String?
     = suspendTransaction (Database.connect(dataSource)){

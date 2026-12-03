@@ -4,6 +4,11 @@ package com.unchil.oceanwaterinfo
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.Table
 
+object Earth_Topo: Table("Earth_Topo"){
+    val name = varchar("name", 30)
+    val topojson = text("topojson")
+    override val primaryKey = PrimaryKey(name, name = "primaryKey")
+}
 object Earth_Tbl: Table("Earth_Tbl"){
     val forecast_time = varchar("forecast_time", 10)
     val mode = varchar("mode", 10)
