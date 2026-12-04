@@ -59,7 +59,7 @@ fun EarthEnv(){
             }
 
             CaptionText(
-                "from https://earth.nullschool.net",
+                "from http://un7.org:7272/iFrame/earth/",
                 textAlign = TextAlign.Center
             )
 

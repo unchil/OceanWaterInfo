@@ -69,7 +69,7 @@ object MainTab {
             TabItem.OCEAN_WAVE_HEIGHT -> "iFrame/seaFlowMapHexagonLayer.html"
             TabItem.HYDRO_NUCLEAR -> "iFrame/waterInfoGoogleMap.html"
             TabItem.COASTAL_FLOODING -> "iFrame/coastalFloodingMap.html"
-            TabItem.EARTH_ENVIRONMENTAL -> "https://earth.nullschool.net/#current/ocean/isobaric/700hPa/overlay=currents/orthographic=126.94,37.38,1487/loc=126.943,37.375"
+            TabItem.EARTH_ENVIRONMENTAL -> "http://un7.org:7272/iFrame/earth/"
         }
     }
 
