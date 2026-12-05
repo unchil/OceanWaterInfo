@@ -77,6 +77,10 @@ object Repository{
         get() = config.property("cache.expiryMinute").getString().toLong()
 
 
+    val cacheExpiryHour: Long
+        get() = config.property("cache.expiryHour").getString().toLong()
+
+
     val cacheExpiryDay: Long
         get() = config.property("cache.expiryDay").getString().toLong()
 
@@ -87,7 +91,7 @@ object Repository{
         val now = System.currentTimeMillis()
 
         cacheStorage_TopoJson[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryDay)) {
+            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryHour)) {
                 LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
                 return cachedData.first
             }
@@ -106,7 +110,7 @@ object Repository{
         val now = System.currentTimeMillis()
 
         cacheStorage_Grib2Json[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryDay)) {
+            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryHour)) {
                 LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
                 return cachedData.first
             }
