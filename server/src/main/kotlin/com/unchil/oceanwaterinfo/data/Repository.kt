@@ -32,37 +32,26 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 import org.jetbrains.exposed.v1.jdbc.unionAll
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
+import io.github.reactivecircus.cache4k.Cache
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 
 
-// 캐시를 저장할 ConcurrentHashMap. 스레드 안전성을 보장합니다.
-private val cacheStorage_SeawaterInfo = ConcurrentHashMap<String, Pair<List<SeawaterInformationByObservationPoint>, Long>>()
-private val cacheStorage_SeawaterInfo_Mof = ConcurrentHashMap<String, Pair<List<SeaWaterInformation>, Long>>()
-private val cacheStorage_SeaWaterInfoStatistics = ConcurrentHashMap<String, Pair<List<SeaWaterInfoByOneHourStat>, Long>>()
-private val cacheStorage_SeaWaterInfoBoxPlot = ConcurrentHashMap<String, Pair<List<SeaWaterBoxPlotStat>, Long>>()
-private val cacheStorage_KhoaObservationInfo = ConcurrentHashMap<String, Pair<List<KhoaObservation>, Long>>()
-private val cacheStorage_KhoaObservationInfoCurrent = ConcurrentHashMap<String, Pair<List<KhoaObservation>, Long>>()
-private val cacheStorage_KhoaObservatoryInfo = ConcurrentHashMap<String, Pair<List<KhonObservatory>, Long>>()
-private val cacheStorage_KhoaWaveInfo = ConcurrentHashMap<String, Pair<List<WaveInfo>, Long>>()
-private val cacheStorage_KhoaTidalCurrentInfo = ConcurrentHashMap<String, Pair<List<TidalCurrentInfo>, Long>>()
-private val cacheStorage_SDoTEnvInfo = ConcurrentHashMap<String, Pair<List<SDoTEnvInformation>, Long>>()
-private val cacheStorage_SDoTEnvInfoGyonggi = ConcurrentHashMap<String, Pair<List<SDoTEnvInformationGyonggi>, Long>>()
-private val cacheStorage_SDoTEnvInfoUnion = ConcurrentHashMap<String, Pair<List<SDoTEnvInfoUnion>, Long>>()
-private val cacheStorage_KHNPWasteWater = ConcurrentHashMap<String, Pair<List<KHNPWasteWater>, Long>>()
-private val cacheStorage_KHNPThermalWasteWater = ConcurrentHashMap<String, Pair<List<KHNPThermalWasteWater>, Long>>()
-private val cacheStorage_KHNPRadioRate = ConcurrentHashMap<String, Pair<List<KHNPRadioRate>, Long>>()
-private val cacheStorage_KHNPRadioActiveWaste = ConcurrentHashMap<String, Pair<List<KHNPRadioActiveWaste>, Long>>()
-private val cacheStorage_KHNPPlantState = ConcurrentHashMap<String, Pair<List<KHNPPlantOperationInfo>, Long>>()
-private val cacheStorage_CoastalFloodingGeo = ConcurrentHashMap<String, Pair<List<CoastalFloodingGeo>, Long>>()
-private val cacheStorage_CoastalFloodingGeoJsonObject = ConcurrentHashMap<String, Pair<List<CoastalFloodingGeoJsonObject>, Long>>()
-
-private val cacheStorage_Grib2Json = ConcurrentHashMap<String, Pair< String, Long> >()
-
-private val cacheStorage_TopoJson = ConcurrentHashMap<String, Pair< String, Long> >()
-
 const val KEYHEADER = "CACHE"
+
+private fun <K : Any, V : Any> createExpiringCache(
+    expireSeconds: Long,
+    maxSize: Long? = null
+): Cache<K, V> =
+    Cache.Builder<K, V>()
+        .expireAfterWrite(expireSeconds.seconds)
+        .apply {
+            if (maxSize != null) {
+                maximumCacheSize(maxSize)
+            }
+        }
+        .build()
+
 
 object Repository{
 
@@ -72,330 +61,349 @@ object Repository{
         config = environmentConfig
     }
 
-
     val cacheExpiryMinute: Long
         get() = config.property("cache.expiryMinute").getString().toLong()
-
 
     val cacheExpiryHour: Long
         get() = config.property("cache.expiryHour").getString().toLong()
 
-
     val cacheExpiryDay: Long
         get() = config.property("cache.expiryDay").getString().toLong()
 
+    // 만료 기간별 Cache4K 인스턴스 (init() 이후 접근되도록 by lazy 사용)
+    private val cacheStorage_SeawaterInfo by lazy {
+        createExpiringCache<String, List<SeawaterInformationByObservationPoint>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_SeawaterInfo_Mof by lazy {
+        createExpiringCache<String, List<SeaWaterInformation?>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_SeaWaterInfoStatistics by lazy {
+        createExpiringCache<String, List<SeaWaterInfoByOneHourStat>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_SeaWaterInfoBoxPlot by lazy {
+        createExpiringCache<String, List<SeaWaterBoxPlotStat?>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KhoaObservationInfo by lazy {
+        createExpiringCache<String, List<KhoaObservation>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KhoaObservationInfoCurrent by lazy {
+        createExpiringCache<String, List<KhoaObservation>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KhoaObservatoryInfo by lazy {
+        createExpiringCache<String, List<KhonObservatory>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KhoaWaveInfo by lazy {
+        createExpiringCache<String, List<WaveInfo>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KhoaTidalCurrentInfo by lazy {
+        createExpiringCache<String, List<TidalCurrentInfo>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_SDoTEnvInfo by lazy {
+        createExpiringCache<String, List<SDoTEnvInformation>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_SDoTEnvInfoGyonggi by lazy {
+        createExpiringCache<String, List<SDoTEnvInformationGyonggi>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_SDoTEnvInfoUnion by lazy {
+        createExpiringCache<String, List<SDoTEnvInfoUnion>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KHNPWasteWater by lazy {
+        createExpiringCache<String, List<KHNPWasteWater>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KHNPThermalWasteWater by lazy {
+        createExpiringCache<String, List<KHNPThermalWasteWater>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KHNPRadioRate by lazy {
+        createExpiringCache<String, List<KHNPRadioRate>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KHNPRadioActiveWaste by lazy {
+        createExpiringCache<String, List<KHNPRadioActiveWaste>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_KHNPPlantState by lazy {
+        createExpiringCache<String, List<KHNPPlantOperationInfo>>(cacheExpiryMinute)
+    }
+    private val cacheStorage_CoastalFloodingGeo by lazy {
+        createExpiringCache<String, List<CoastalFloodingGeo>>(cacheExpiryDay)
+    }
+    private val cacheStorage_CoastalFloodingGeoJsonObject by lazy {
+        createExpiringCache<String, List<CoastalFloodingGeoJsonObject>>(cacheExpiryDay)
+    }
 
-    suspend fun getTopoJson(name:String): String {
+    // getGrib2json 전용 캐시만 maximumCacheSize 설정
+    private val cacheStorage_Grib2Json by lazy {
+        createExpiringCache<String, String>(
+            expireSeconds = cacheExpiryHour,
+            maxSize = 100L
+        )
+    }
+    private val cacheStorage_TopoJson by lazy {
+        createExpiringCache<String, String>(cacheExpiryHour)
+    }
+
+
+
+    suspend fun getTopoJson(name: String): String {
         val funcName = ::getTopoJson.name
         val key = "${KEYHEADER}_${funcName}_${name}"
-        val now = System.currentTimeMillis()
 
-        cacheStorage_TopoJson[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryHour)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_TopoJson.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
-        val resultFromDb = fetchTopoJsonFromDb(name)
-
-        cacheStorage_TopoJson[key] = Pair( resultFromDb ?: "" , now)
-
-        return resultFromDb ?: ""
+        val resultFromDb = fetchTopoJsonFromDb(name) ?: ""
+        cacheStorage_TopoJson.put(key, resultFromDb)
+        return resultFromDb
     }
 
-    suspend fun getGrib2json(time:String, mode:String, type:String, surface:String, level:String ): String {
+
+    suspend fun getGrib2json(
+        time: String,
+        mode: String,
+        type: String,
+        surface: String,
+        level: String
+    ): String {
         val funcName = ::getGrib2json.name
         val key = "${KEYHEADER}_${funcName}_${time}_${mode}_${type}_${surface}_${level}"
-        val now = System.currentTimeMillis()
 
-        cacheStorage_Grib2Json[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryHour)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_Grib2Json.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
-        val resultFromDb = fetchGrib2JsonFromDb(time, mode, type, surface, level)
-
-        cacheStorage_Grib2Json[key] = Pair( resultFromDb ?: "" , now)
-
-        return resultFromDb ?: ""
-
+        val resultFromDb = fetchGrib2JsonFromDb(time, mode, type, surface, level) ?: ""
+        cacheStorage_Grib2Json.put(key, resultFromDb)
+        return resultFromDb
     }
-
-    suspend fun coastalFloodingGeoJsonObject(grade:String, sido:String, type:String ):List<CoastalFloodingGeoJsonObject> {
+    suspend fun coastalFloodingGeoJsonObject(
+        grade: String,
+        sido: String,
+        type: String
+    ): List<CoastalFloodingGeoJsonObject> {
         val funcName = ::coastalFloodingGeoJsonObject.name
         val key = "${KEYHEADER}_${funcName}_${grade}_${sido}"
-        val now = System.currentTimeMillis()
 
-        cacheStorage_CoastalFloodingGeoJsonObject[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryDay)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_CoastalFloodingGeoJsonObject.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchCoastalFloodingGeoJsonObjectFromDb(grade, sido, type)
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_CoastalFloodingGeoJsonObject[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_CoastalFloodingGeoJsonObject.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-
-    suspend fun coastalFloodingGeo(page: Int, size: Int, grade:String, sido:String):List<CoastalFloodingGeo> {
+    suspend fun coastalFloodingGeo(
+        page: Int,
+        size: Int,
+        grade: String,
+        sido: String
+    ): List<CoastalFloodingGeo> {
         val funcName = ::coastalFloodingGeo.name
         val key = "${KEYHEADER}_${funcName}_${grade}_${sido}"
-        val now = System.currentTimeMillis()
-        cacheStorage_CoastalFloodingGeo[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryDay)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+
+        cacheStorage_CoastalFloodingGeo.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchCoastalFloodingGeoFromDb(page, size, grade, sido)
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_CoastalFloodingGeo[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_CoastalFloodingGeo.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-    suspend fun khnp_PlantState():List<KHNPPlantOperationInfo> {
+    suspend fun khnp_PlantState(): List<KHNPPlantOperationInfo> {
         val funcName = ::khnp_PlantState.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KHNPPlantState[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KHNPPlantState.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKHNPPlantStateFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KHNPPlantState[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KHNPPlantState.put(key, resultFromDb)
         }
         return resultFromDb
-
     }
 
-
-    suspend fun khnp_RadioActiveWaste():List<KHNPRadioActiveWaste> {
+    suspend fun khnp_RadioActiveWaste(): List<KHNPRadioActiveWaste> {
         val funcName = ::khnp_RadioActiveWaste.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KHNPRadioActiveWaste[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KHNPRadioActiveWaste.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKHNPRadioActiveWasteFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KHNPRadioActiveWaste[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KHNPRadioActiveWaste.put(key, resultFromDb)
         }
         return resultFromDb
-
     }
 
-
-    suspend fun khnp_RadioRate():List<KHNPRadioRate> {
+    suspend fun khnp_RadioRate(): List<KHNPRadioRate> {
         val funcName = ::khnp_RadioRate.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KHNPRadioRate[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KHNPRadioRate.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKHNPRadioRateFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KHNPRadioRate[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KHNPRadioRate.put(key, resultFromDb)
         }
         return resultFromDb
-
     }
 
-
-
-    suspend fun khnp_ThermalWasteWater():List<KHNPThermalWasteWater> {
+    suspend fun khnp_ThermalWasteWater(): List<KHNPThermalWasteWater> {
         val funcName = ::khnp_ThermalWasteWater.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KHNPThermalWasteWater[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KHNPThermalWasteWater.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKHNPThermalWasteWaterFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KHNPThermalWasteWater[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KHNPThermalWasteWater.put(key, resultFromDb)
         }
         return resultFromDb
-
     }
 
-
-    suspend fun khnp_WasteWater():List<KHNPWasteWater> {
+    suspend fun khnp_WasteWater(): List<KHNPWasteWater> {
         val funcName = ::khnp_WasteWater.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KHNPWasteWater[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KHNPWasteWater.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKHNPWasteWaterFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KHNPWasteWater[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KHNPWasteWater.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-
-    suspend fun sDoTEnvInfoUnion():List<SDoTEnvInfoUnion> {
+    suspend fun sDoTEnvInfoUnion(): List<SDoTEnvInfoUnion> {
         val funcName = ::sDoTEnvInfoUnion.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_SDoTEnvInfoUnion[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_SDoTEnvInfoUnion.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchSDoTEnvInfoUnionFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_SDoTEnvInfoUnion[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_SDoTEnvInfoUnion.put(key, resultFromDb)
         }
         return resultFromDb
-
     }
 
-
-
-    suspend  fun sDoTEnvInfoGyonggi():List<SDoTEnvInformationGyonggi> {
+    suspend fun sDoTEnvInfoGyonggi(): List<SDoTEnvInformationGyonggi> {
         val funcName = ::sDoTEnvInfoGyonggi.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        cacheStorage_SDoTEnvInfoGyonggi[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_SDoTEnvInfoGyonggi.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchSDoTEnvInfoGyonggiFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_SDoTEnvInfoGyonggi[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_SDoTEnvInfoGyonggi.put(key, resultFromDb)
         }
         return resultFromDb
-
     }
 
-
-
-    suspend fun sDoTEnvInfo():List<SDoTEnvInformation> {
+    suspend fun sDoTEnvInfo(): List<SDoTEnvInformation> {
         val funcName = ::sDoTEnvInfo.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        cacheStorage_SDoTEnvInfo[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_SDoTEnvInfo.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchSDoTEnvInfoFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_SDoTEnvInfo[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_SDoTEnvInfo.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-
-    suspend fun khoaTidalCurrentInfo():List<TidalCurrentInfo>{
+    suspend fun khoaTidalCurrentInfo(): List<TidalCurrentInfo> {
         val funcName = ::khoaTidalCurrentInfo.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KhoaTidalCurrentInfo[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KhoaTidalCurrentInfo.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKhoaTidalCurrentInfoFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KhoaTidalCurrentInfo[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KhoaTidalCurrentInfo.put(key, resultFromDb)
         }
         return resultFromDb
-
     }
 
-
     suspend fun khoaObservationInfoCurrent(): List<KhoaObservation> {
-
-        val funcName = ::khoaTidalCurrentInfo.name
+        val funcName = ::khoaObservationInfoCurrent.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KhoaObservationInfoCurrent[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KhoaObservationInfoCurrent.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKhoaObservationCurrentFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KhoaObservationInfoCurrent[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KhoaObservationInfoCurrent.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
     suspend fun khoaObservationInfo(): List<KhoaObservation> {
-        val funcName = ::khoaTidalCurrentInfo.name
+        val funcName = ::khoaObservationInfo.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KhoaObservationInfo[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KhoaObservationInfo.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKhoaObservationFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KhoaObservationInfo[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KhoaObservationInfo.put(key, resultFromDb)
         }
         return resultFromDb
     }
@@ -403,127 +411,103 @@ object Repository{
     suspend fun khoaObservatoryInfo(): List<KhonObservatory> {
         val funcName = ::khoaObservatoryInfo.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KhoaObservatoryInfo[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KhoaObservatoryInfo.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKhoaObservatoryFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KhoaObservatoryInfo[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KhoaObservatoryInfo.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-    suspend fun khoaWaveInfo(): List<WaveInfo>{
+    suspend fun khoaWaveInfo(): List<WaveInfo> {
         val funcName = ::khoaWaveInfo.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_KhoaWaveInfo[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_KhoaWaveInfo.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchKhoaWaveFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_KhoaWaveInfo[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_KhoaWaveInfo.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-
-
-    // 캐시 로직과 DB 조회 호출을 담당하는 메인 함수
     suspend fun seaWaterInfo(division: String): List<SeawaterInformationByObservationPoint> {
         val funcName = ::seaWaterInfo.name
         val key = "${KEYHEADER}_${funcName}_${division}"
-        val now = System.currentTimeMillis()
 
-        // 캐시에서 데이터 조회 (suspendTransaction 외부)
-        cacheStorage_SeawaterInfo[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_SeawaterInfo.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchSeaWaterInfoFromDb(division)
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_SeawaterInfo[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_SeawaterInfo.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-    suspend fun swi(division:String):List<SeaWaterInformation?>{
+    suspend fun swi(division: String): List<SeaWaterInformation?> {
         val funcName = ::swi.name
         val key = "${KEYHEADER}_${funcName}_${division}"
-        val now = System.currentTimeMillis()
 
-        cacheStorage_SeawaterInfo_Mof[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_SeawaterInfo_Mof.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
 
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchSeaWaterInfoFromDb_Mof(division)
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_SeawaterInfo_Mof[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_SeawaterInfo_Mof.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-
-    suspend fun seaWaterInfoOneDayBoxPlot(division:String):List<SeaWaterBoxPlotStat?>{
+    suspend fun seaWaterInfoOneDayBoxPlot(division: String): List<SeaWaterBoxPlotStat?> {
         val funcName = ::seaWaterInfoOneDayBoxPlot.name
         val key = "${KEYHEADER}_${funcName}_${division}"
-        val now = System.currentTimeMillis()
 
-        cacheStorage_SeaWaterInfoBoxPlot[key]?.let { cachedData ->
-            if ((now - cachedData.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute)) {
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return cachedData.first
-            }
+        cacheStorage_SeaWaterInfoBoxPlot.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
 
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchSeaWaterInfoOneDayBoxPlotFromDb()
-        if (resultFromDb.isNotEmpty() ) {
-            cacheStorage_SeaWaterInfoBoxPlot[key] = Pair(resultFromDb, now)
+        if (resultFromDb.isNotEmpty()) {
+            cacheStorage_SeaWaterInfoBoxPlot.put(key, resultFromDb)
         }
         return resultFromDb
     }
 
-
-
-    suspend fun seaWaterInfoStatistics(): List<SeaWaterInfoByOneHourStat>{
+    suspend fun seaWaterInfoStatistics(): List<SeaWaterInfoByOneHourStat> {
         val funcName = ::seaWaterInfoStatistics.name
         val key = "${KEYHEADER}_${funcName}"
-        val now = System.currentTimeMillis()
-        cacheStorage_SeaWaterInfoStatistics[key]?.let { it ->
-            if( (now - it.second) < TimeUnit.SECONDS.toMillis(cacheExpiryMinute) ){
-                LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
-                return it.first
-            }
+
+        cacheStorage_SeaWaterInfoStatistics.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
         }
+
         LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
         val resultFromDb = fetchSeaWaterInfoStatisticsFromDb()
         if (resultFromDb.isNotEmpty()) {
-            cacheStorage_SeaWaterInfoStatistics[key] = Pair(resultFromDb, now)
+            cacheStorage_SeaWaterInfoStatistics.put(key, resultFromDb)
         }
         return resultFromDb
-
-
     }
 
     suspend fun fetchTopoJsonFromDb( name:String): String?

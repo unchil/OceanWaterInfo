@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.exposed.jdbc)
 
     implementation(libs.hikaricp)
+    implementation(libs.cache4k)
 }
 
 
