@@ -41,7 +41,7 @@ WHERE obsrvnDt < strftime('%Y-%m-%d %H:%M', 'now', 'localtime', '-2 days');
 
 DELETE
 FROM Earth_Tbl
-WHERE forecast_time < strftime('%Y%m%d%H', 'now', 'localtime', '-2 days');
+WHERE forecast_time < strftime('%Y%m%d%H', 'now', 'localtime', '-4 days');
 
 
 VACUUM ;
