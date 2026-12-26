@@ -55,20 +55,23 @@ private fun <K : Any, V : Any> createExpiringCache(
 
 object Repository{
 
+    var cacheExpiryMinute: Long = 0L
+    var cacheExpiryHour: Long = 0L
+    var cacheExpiryDay: Long = 0L
+    var cacheMaxSize: Long = 0L
+
     private lateinit var config: ApplicationConfig
+
     // Application 시작 시 초기화할 메서드
     fun init(environmentConfig: ApplicationConfig) {
         config = environmentConfig
+        cacheExpiryMinute = config.property("cache.expiryMinute").getString().toLong()
+        cacheExpiryHour = config.property("cache.expiryHour").getString().toLong()
+        cacheExpiryDay = config.property("cache.expiryDay").getString().toLong()
+        cacheMaxSize = config.property("cache.maxSize").getString().toLong()
+
+        LOGGER.info("cacheExpiryMinute:${cacheExpiryMinute}, cacheExpiryHour:${cacheExpiryHour}, cacheExpiryDay:${cacheExpiryDay}, cacheMaxSize:${cacheMaxSize}")
     }
-
-    val cacheExpiryMinute: Long
-        get() = config.property("cache.expiryMinute").getString().toLong()
-
-    val cacheExpiryHour: Long
-        get() = config.property("cache.expiryHour").getString().toLong()
-
-    val cacheExpiryDay: Long
-        get() = config.property("cache.expiryDay").getString().toLong()
 
     // 만료 기간별 Cache4K 인스턴스 (init() 이후 접근되도록 by lazy 사용)
     private val cacheStorage_SeawaterInfo by lazy {
@@ -132,12 +135,12 @@ object Repository{
     // getGrib2json 전용 캐시만 maximumCacheSize 설정
     private val cacheStorage_Grib2Json by lazy {
         createExpiringCache<String, String>(
-            expireSeconds = cacheExpiryHour,
-            maxSize = 100L
+            expireSeconds = cacheExpiryDay,
+            maxSize = cacheMaxSize
         )
     }
     private val cacheStorage_TopoJson by lazy {
-        createExpiringCache<String, String>(cacheExpiryHour)
+        createExpiringCache<String, String>(cacheExpiryDay)
     }
 
 
