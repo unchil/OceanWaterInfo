@@ -17,6 +17,8 @@ object Earth_Tbl: Table("Earth_Tbl"){
     val level = varchar("level", 30)
     val grib2json = text("grib2json")
 
+    val gzip =  blob("gzip")
+
     override val primaryKey = PrimaryKey(forecast_time, mode, type, surface, level , name = "primaryKey")
 }
 
@@ -27,6 +29,8 @@ object Earth_Current_Tbl: Table("Earth_Current_Tbl"){
     val surface = varchar("surface", 30)
     val level = varchar("level", 30)
     val grib2json = text("grib2json")
+
+    val gzip =  blob("gzip")
 
     override val primaryKey = PrimaryKey(forecast_time, mode, type, surface, level , name = "primaryKey")
 }

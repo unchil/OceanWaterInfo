@@ -33,6 +33,7 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 import org.jetbrains.exposed.v1.jdbc.unionAll
 import io.github.reactivecircus.cache4k.Cache
+import org.jetbrains.exposed.v1.core.statements.api.ExposedBlob
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 
@@ -139,6 +140,14 @@ object Repository{
             maxSize = cacheMaxSize
         )
     }
+
+    private val cacheStorage_Grib2JsonZip by lazy {
+        createExpiringCache<String, ByteArray>(
+            expireSeconds = cacheExpiryDay,
+            maxSize = cacheMaxSize
+        )
+    }
+
     private val cacheStorage_TopoJson by lazy {
         createExpiringCache<String, String>(cacheExpiryDay)
     }
@@ -181,6 +190,30 @@ object Repository{
         cacheStorage_Grib2Json.put(key, resultFromDb)
         return resultFromDb
     }
+
+
+    suspend fun getGrib2jsonZip(
+        time: String,
+        mode: String,
+        type: String,
+        surface: String,
+        level: String
+    ): ByteArray  {
+        val funcName = ::getGrib2jsonZip.name
+        val key = "${KEYHEADER}_${funcName}_${time}_${mode}_${type}_${surface}_${level}"
+
+        cacheStorage_Grib2JsonZip.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
+        }
+
+        LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
+        val resultFromDb = fetchGrib2JsonZipFromDb(time, mode, type, surface, level) ?: ByteArray(0)
+        cacheStorage_Grib2JsonZip.put(key, resultFromDb )
+        return resultFromDb
+    }
+
+
     suspend fun coastalFloodingGeoJsonObject(
         grade: String,
         sido: String,
@@ -567,6 +600,41 @@ object Repository{
 
 
 
+    suspend fun fetchGrib2JsonZipFromDb( time:String, mode:String, type:String, surface:String, level:String): ByteArray?
+            = suspendTransaction (Database.connect(dataSource)){
+
+        val result =  if(time.equals("current")){
+            Earth_Current_Tbl
+                .select(Earth_Current_Tbl.gzip)
+                .where {
+                    (Earth_Current_Tbl.mode eq mode) and
+                            (Earth_Current_Tbl.type eq type) and
+                            (Earth_Current_Tbl.surface eq surface) and
+                            (Earth_Current_Tbl.level eq level)
+                }
+                .limit(1)
+                .map{
+                    it[Earth_Current_Tbl.gzip]
+                }.singleOrNull()
+        }else{
+            Earth_Tbl
+                .select(Earth_Tbl.gzip)
+                .where {
+                    (Earth_Tbl.forecast_time eq time) and
+                            (Earth_Tbl.mode eq mode) and
+                            (Earth_Tbl.type eq type) and
+                            (Earth_Tbl.surface eq surface) and
+                            (Earth_Tbl.level eq level)
+                }
+                .limit(1)
+                .map{
+                    it[Earth_Tbl.gzip]
+                }.singleOrNull()
+        }
+
+
+        return@suspendTransaction result?.bytes
+    }
 
     suspend fun fetchCoastalFloodingGeoJsonObjectFromDb(grade:String, ctpvNm:String, type:String): List<CoastalFloodingGeoJsonObject>
     = suspendTransaction(Database.connect(dataSource)) {
