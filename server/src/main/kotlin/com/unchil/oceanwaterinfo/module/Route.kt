@@ -3,8 +3,10 @@ package com.unchil.oceanwaterinfo.module
 import com.unchil.oceanwaterinfo.LOGGER
 import com.unchil.oceanwaterinfo.Repository
 import com.unchil.oceanwaterinfo.data.ApplicationLogHeader
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
@@ -445,19 +447,45 @@ fun Route.RouteEarth(){
             LOGGER.debug("${ApplicationLogHeader.Service_Call.name}: ${callUrl}")
 
             try {
-                val result = Repository.getGrib2json(time, mode, type, surface, level)
+
+                val result = Repository.getGrib2jsonZip(time, mode, type, surface, level)
+
                 if (result.isEmpty()) {
                     LOGGER.debug("${ApplicationLogHeader.Respond_NotFound.name}: ${callUrl}")
                     call.respond(HttpStatusCode.NotFound)
                     return@get
                 }
                 LOGGER.debug("${ApplicationLogHeader.Respond_Data.name}: ${callUrl}")
-                call.respond(result)
+
+                /*
+                주의: Content-Encoding: gzip 헤더를 직접 추가하면, 브라우저가 네트워크 단에서 자동으로 압축을 해제해 버립니다.
+                이 경우 프론트엔드 코드에서 DecompressionStream을 또 실행하면 에러가 발생하므로,
+                코드로 직접 파싱할 때는 위처럼 일반 OctetStream으로 보내는 것이 좋습니다.
+                 */
+                // 압축된 바이너리 원본을 그대로 전송
+                call.respondBytes(
+                    bytes = result,
+                    contentType = ContentType.Application.OctetStream
+                )
+
+                /*
+                    val result = Repository.getGrib2json(time, mode, type, surface, level)
+                    if (result.isEmpty()) {
+                        LOGGER.debug("${ApplicationLogHeader.Respond_NotFound.name}: ${callUrl}")
+                        call.respond(HttpStatusCode.NotFound)
+                        return@get
+                    }
+                    LOGGER.debug("${ApplicationLogHeader.Respond_Data.name}: ${callUrl}")
+                    call.respond(result)
+                */
+
+
             } catch (ex: IllegalArgumentException) {
                 LOGGER.error("${ApplicationLogHeader.Respond_Error.name}: ${callUrl}[${ex.localizedMessage}]")
                 call.respond(HttpStatusCode.BadRequest)
             }
         }
+
         get("/topo"){
             val name = call.parameters["name"]?.trim() ?: ""
             val callUrl = "/earth/topo?name=${name}"
