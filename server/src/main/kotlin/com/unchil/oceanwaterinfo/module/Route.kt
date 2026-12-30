@@ -468,18 +468,6 @@ fun Route.RouteEarth(){
                     contentType = ContentType.Application.OctetStream
                 )
 
-                /*
-                    val result = Repository.getGrib2json(time, mode, type, surface, level)
-                    if (result.isEmpty()) {
-                        LOGGER.debug("${ApplicationLogHeader.Respond_NotFound.name}: ${callUrl}")
-                        call.respond(HttpStatusCode.NotFound)
-                        return@get
-                    }
-                    LOGGER.debug("${ApplicationLogHeader.Respond_Data.name}: ${callUrl}")
-                    call.respond(result)
-                */
-
-
             } catch (ex: IllegalArgumentException) {
                 LOGGER.error("${ApplicationLogHeader.Respond_Error.name}: ${callUrl}[${ex.localizedMessage}]")
                 call.respond(HttpStatusCode.BadRequest)
@@ -492,14 +480,18 @@ fun Route.RouteEarth(){
             LOGGER.debug("${ApplicationLogHeader.Service_Call.name}: ${callUrl}")
 
             try {
-                val result = Repository.getTopoJson(name)
+                val result = Repository.getTopoJsonZip(name)
                 if (result.isEmpty()) {
                     LOGGER.debug("${ApplicationLogHeader.Respond_NotFound.name}: ${callUrl}")
                     call.respond(HttpStatusCode.NotFound)
                     return@get
                 }
                 LOGGER.debug("${ApplicationLogHeader.Respond_Data.name}: ${callUrl}")
-                call.respond(result)
+
+                call.respondBytes(
+                    bytes = result,
+                    contentType = ContentType.Application.OctetStream
+                )
             } catch (ex: IllegalArgumentException) {
                 LOGGER.error("${ApplicationLogHeader.Respond_Error.name}: ${callUrl}[${ex.localizedMessage}]")
                 call.respond(HttpStatusCode.BadRequest)

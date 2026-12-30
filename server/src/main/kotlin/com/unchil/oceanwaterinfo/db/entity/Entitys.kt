@@ -7,6 +7,8 @@ import org.jetbrains.exposed.v1.core.Table
 object Earth_Topo: Table("Earth_Topo"){
     val name = varchar("name", 30)
     val topojson = text("topojson")
+
+    val gzip = blob("gzip")
     override val primaryKey = PrimaryKey(name, name = "primaryKey")
 }
 object Earth_Tbl: Table("Earth_Tbl"){

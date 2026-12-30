@@ -153,6 +153,11 @@ object Repository{
     }
 
 
+    private val cacheStorage_TopoJsonZip by lazy {
+        createExpiringCache<String, ByteArray>(cacheExpiryDay)
+    }
+
+
 
     suspend fun getTopoJson(name: String): String {
         val funcName = ::getTopoJson.name
@@ -168,6 +173,22 @@ object Repository{
         cacheStorage_TopoJson.put(key, resultFromDb)
         return resultFromDb
     }
+
+    suspend fun getTopoJsonZip(name: String): ByteArray {
+        val funcName = ::getTopoJsonZip.name
+        val key = "${KEYHEADER}_${funcName}_${name}"
+
+        cacheStorage_TopoJsonZip.get(key)?.let { cachedData ->
+            LOGGER.debug("${RepositoryLogHeader.ServingFromCache.name}:${funcName}")
+            return cachedData
+        }
+
+        LOGGER.debug("${RepositoryLogHeader.ServingFromDb.name}:${funcName}")
+        val resultFromDb = fetchTopoJsonFromDbZip(name)  ?: ByteArray(0)
+        cacheStorage_TopoJsonZip.put(key, resultFromDb)
+        return resultFromDb
+    }
+
 
 
     suspend fun getGrib2json(
@@ -560,6 +581,25 @@ object Repository{
                     it[Earth_Topo.topojson]
                 }.singleOrNull()
         return@suspendTransaction result
+    }
+
+
+
+    suspend fun fetchTopoJsonFromDbZip( name:String): ByteArray?
+            = suspendTransaction (Database.connect(dataSource)){
+
+        val result =
+            Earth_Topo
+                .select(Earth_Topo.gzip)
+                .where {
+                    Earth_Topo.name eq name
+                }
+                .limit(1)
+                .map{
+                    it[Earth_Topo.gzip]
+                }.singleOrNull()
+
+        return@suspendTransaction result?.bytes
     }
 
     suspend fun fetchGrib2JsonFromDb( time:String, mode:String, type:String, surface:String, level:String): String?
